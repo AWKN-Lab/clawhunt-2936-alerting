@@ -1,0 +1,12 @@
+=== A 相：原仓 pytest ===
+19 passed in 1.85s
+=== B 相：磁盘 critical 阈值 0.95 改 0.50，AC1 阈值测试必须变红 ===
+tests/test_ac1_rules.py:39: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_ac1_rules.py::test_ac1_validator_passes - AssertionError: ...
+FAILED tests/test_ac1_rules.py::test_ac1_mandated_thresholds - AssertionError...
+2 failed, 3 passed in 0.19s
+B 相变红的正是目标断言 test_ac1_mandated_thresholds
+=== C 相：原仓 pytest 再跑 + 规则文件未被改动 ===
+19 passed in 1.90s
+MUTATION CHECK: PASS

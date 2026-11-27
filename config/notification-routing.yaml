@@ -1,0 +1,82 @@
+# 通知路由配置（Alertmanager 风格的 YAML 子集）
+# 红线：通知地址与凭据全部从环境变量读取，本文件不含任何明文 webhook 地址、
+# 不含任何 token、手机号、真实群组 ID。变量清单见 .env.example。
+# 校验器（src/alerting/validator.py）会逐行扫描：出现 http:// 或 https:// 即失败。
+
+# 路由：按级别分流
+routes:
+  - match:
+      severity: critical
+    receiver: duty-group-and-phone
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 15m
+  - match:
+      severity: warning
+    receiver: duty-group-only
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 4h
+  - match:
+      severity: info
+    receiver: daily-digest
+    group_wait: 5m
+    group_interval: 1h
+    repeat_interval: 24h
+
+# 接收方：地址全部是环境变量占位符，运行时由 Alertmanager / 通知网关展开。
+# critical：发值班群并电话呼叫当班值班负责人角色。
+# warning：只发值班群。info：汇入日报，不即时打扰。
+receivers:
+  - name: duty-group-and-phone
+    group_webhook_url: ${ALERT_WEBHOOK_DUTY_GROUP}
+    phone_call_api_url: ${ALERT_PHONE_CALL_API_URL}
+    phone_call_api_token: ${ALERT_PHONE_CALL_API_TOKEN}
+    phone_call_target_role: 值班负责人
+  - name: duty-group-only
+    group_webhook_url: ${ALERT_WEBHOOK_DUTY_GROUP}
+  - name: daily-digest
+    digest_webhook_url: ${ALERT_WEBHOOK_DAILY_DIGEST}
+
+# 分组聚合：同类告警 5 分钟合并一次（group_interval: 5m，见上）。
+# 同组判定键：alertname + severity + service，见 inhibition 与分组说明。
+grouping:
+  group_by:
+    - alertname
+    - severity
+    - service
+  group_interval: 5m
+
+# 重复提醒间隔：critical 每 15 分钟（repeat_interval: 15m，见 critical 路由）；
+# warning 每 4 小时；info 每天随日报发一次。
+
+# 维护窗口静默
+# 申请流程（与 docs/alerting-handbook.md 第 5 节逐字一致）：
+#   1. 申请人（运维工程师）在值班群提交静默申请：范围（告警名或服务）、
+#      开始时间、结束时间、原因、回滚人。
+#   2. 值班负责人审批通过后，运维工程师登记静默记录（含到期时间）。
+#   3. 静默只在窗口内生效，窗口外告警照常触发；静默期间仍写日志，不丢事件。
+# 到期自动恢复规则：
+#   1. 静默记录带 expires_at，到期由静默看守进程自动删除，无须人工操作。
+#   2. 到期后 1 分钟内恢复全部路由；恢复后若告警条件仍成立，立即按正常
+#      路由重新触发一次（不等待下一个 group_interval）。
+#   3. 静默最长 24 小时；超过 24 小时须重新申请，值班负责人重新审批。
+#   4. 任何 critical 告警不得被整站静默；整站静默申请直接驳回。
+silence:
+  max_duration: 24h
+  approval_role: 值班负责人
+  auto_restore: true
+  auto_restore_within: 1m
+  retrigger_on_restore: true
+  forbid_global_silence_for_critical: true
+  audit_log: true
+
+# 抑制规则：同服务已出 critical 时，压住同服务的 warning，避免重复打扰。
+inhibit_rules:
+  - source_match:
+      severity: critical
+    target_match:
+      severity: warning
+    equal:
+      - alertname
+      - service

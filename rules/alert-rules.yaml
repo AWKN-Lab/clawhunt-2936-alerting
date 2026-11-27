@@ -1,0 +1,254 @@
+# 会员空间平台 · 告警规则文件（可直接加载）
+# 格式：Prometheus alerting rules 风格的 YAML 子集；本仓校验器 scripts/validate_rules.py
+# 按同名表达式逐项核对，不依赖 Prometheus 服务端即可做语法与口径校验。
+# 只用虚构测试数据；通知地址一律走环境变量，见 config/notification-routing.yaml。
+# 规则总数 22 条：critical 7 条、warning 12 条、info 3 条。
+# 级别对应问题分级：critical = P0、warning = P1、info = P2。
+groups:
+  - name: member-space-platform
+    rules:
+      # ---- critical（P0）：每条都在 docs/first-response-actions.md 有首个 5 分钟响应动作 ----
+      - alert: service_probe_failed
+        expr: probe_success{job="member-space"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          level: P0
+        annotations:
+          summary: "服务探活失败持续 2 分钟"
+          description: "服务探活连续失败，持续时间达到 2 分钟，服务疑似不可用。"
+          notify_role: 值班负责人
+          runbook: docs/runbooks.md#service-probe-failed
+      - alert: http_5xx_rate_high
+        expr: sum(rate(http_requests_total{status=~"5.."}[5m])) / sum(rate(http_requests_total[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+          level: P0
+        annotations:
+          summary: "5xx 错误率 5 分钟超过 5%"
+          description: "5 分钟窗口内 5xx 错误率高于 5%，持续 5 分钟。"
+          notify_role: 值班负责人
+          runbook: docs/runbooks.md#http-5xx-rate-high
+      - alert: disk_usage_critical
+        expr: (1 - node_filesystem_avail_bytes / node_filesystem_size_bytes) > 0.95
+        for: 5m
+        labels:
+          severity: critical
+          level: P0
+        annotations:
+          summary: "磁盘使用率超过 95%"
+          description: "磁盘使用率高于 95%，持续 5 分钟，须立即清理或扩容。"
+          notify_role: 值班负责人
+          runbook: docs/runbooks.md#disk-usage-critical
+      - alert: backup_job_failed
+        expr: backup_job_last_success == 0
+        for: 1m
+        labels:
+          severity: critical
+          level: P0
+        annotations:
+          summary: "备份任务失败"
+          description: "最近一次备份任务失败，数据保护缺口须立即处理。"
+          notify_role: 值班负责人
+          runbook: docs/runbooks.md#backup-job-failed
+      - alert: cert_expiry_critical
+        expr: ssl_cert_expiry_days < 7
+        for: 1h
+        labels:
+          severity: critical
+          level: P0
+        annotations:
+          summary: "证书 7 天内过期"
+          description: "TLS 证书剩余有效期不足 7 天，须立即续期。"
+          notify_role: 值班负责人
+          runbook: docs/runbooks.md#cert-expiry-critical
+      - alert: login_failure_spike
+        expr: rate(login_failures_total[5m]) > 10 * rate(login_failures_total[1h] offset 1h)
+        for: 5m
+        labels:
+          severity: critical
+          level: P0
+        annotations:
+          summary: "登录失败率突增，疑似撞库"
+          description: "登录失败率较一小时前基线突增 10 倍以上，疑似撞库攻击，转安全值班处理。"
+          notify_role: 安全值班
+          runbook: docs/runbooks.md#login-failure-spike
+      - alert: worker_heartbeat_lost
+        expr: time() - worker_last_heartbeat_seconds > 300
+        for: 1m
+        labels:
+          severity: critical
+          level: P0
+        annotations:
+          summary: "后台任务 worker 心跳丢失超过 5 分钟"
+          description: "后台任务 worker 超过 5 分钟无心跳，队列消费可能已停滞。"
+          notify_role: 值班负责人
+          runbook: docs/runbooks.md#worker-heartbeat-lost
+      # ---- warning（P1） ----
+      - alert: p95_latency_high
+        expr: histogram_quantile(0.95, rate(http_request_duration_seconds_bucket[5m])) > 1.5
+        for: 10m
+        labels:
+          severity: warning
+          level: P1
+        annotations:
+          summary: "P95 响应时间 10 分钟超过 1.5 秒"
+          description: "P95 响应时间持续 10 分钟高于 1.5 秒。"
+          notify_role: 值班群
+          runbook: docs/runbooks.md#p95-latency-high
+      - alert: disk_usage_warning
+        expr: (1 - node_filesystem_avail_bytes / node_filesystem_size_bytes) > 0.85
+        for: 5m
+        labels:
+          severity: warning
+          level: P1
+        annotations:
+          summary: "磁盘使用率超过 85%"
+          description: "磁盘使用率高于 85%，持续 5 分钟，须安排清理或扩容。"
+          notify_role: 值班群
+          runbook: docs/runbooks.md#disk-usage-warning
+      - alert: postgres_connections_high
+        expr: pg_stat_activity_count / pg_settings_max_connections > 0.8
+        for: 5m
+        labels:
+          severity: warning
+          level: P1
+        annotations:
+          summary: "PostgreSQL 连接数超过上限的 80%"
+          description: "PostgreSQL 当前连接数超过 max_connections 的 80%，持续 5 分钟。"
+          notify_role: 值班群
+          runbook: docs/runbooks.md#postgres-connections-high
+      - alert: postgres_replication_lag
+        expr: pg_replication_lag_seconds > 60
+        for: 5m
+        labels:
+          severity: warning
+          level: P1
+        annotations:
+          summary: "PostgreSQL 复制延迟超过 60 秒"
+          description: "PostgreSQL 主从复制延迟高于 60 秒，持续 5 分钟。"
+          notify_role: 值班群
+          runbook: docs/runbooks.md#postgres-replication-lag
+      - alert: cert_expiry_warning
+        expr: ssl_cert_expiry_days < 14
+        for: 1h
+        labels:
+          severity: warning
+          level: P1
+        annotations:
+          summary: "证书 14 天内过期"
+          description: "TLS 证书剩余有效期不足 14 天，须安排续期。"
+          notify_role: 值班群
+          runbook: docs/runbooks.md#cert-expiry-warning
+      - alert: queue_backlog_high
+        expr: queue_depth > 1000
+        for: 10m
+        labels:
+          severity: warning
+          level: P1
+        annotations:
+          summary: "队列积压超过 1000 持续 10 分钟"
+          description: "业务队列积压超过 1000 条，持续 10 分钟。"
+          notify_role: 值班群
+          runbook: docs/runbooks.md#queue-backlog-high
+      - alert: ai_review_queue_backlog
+        expr: ai_review_queue_depth > 200
+        for: 5m
+        labels:
+          severity: warning
+          level: P1
+        annotations:
+          summary: "AI 复核队列积压超过 200"
+          description: "AI 复核队列积压超过 200 条，持续 5 分钟。"
+          notify_role: 值班群
+          runbook: docs/runbooks.md#ai-review-queue-backlog
+      - alert: cpu_usage_high
+        expr: (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m]))) > 0.85
+        for: 10m
+        labels:
+          severity: warning
+          level: P1
+        annotations:
+          summary: "CPU 使用率持续高于 85%"
+          description: "CPU 使用率持续 10 分钟高于 85%。"
+          notify_role: 值班群
+          runbook: docs/runbooks.md#cpu-usage-high
+      - alert: memory_usage_high
+        expr: (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 0.9
+        for: 10m
+        labels:
+          severity: warning
+          level: P1
+        annotations:
+          summary: "内存使用率持续高于 90%"
+          description: "内存使用率持续 10 分钟高于 90%。"
+          notify_role: 值班群
+          runbook: docs/runbooks.md#memory-usage-high
+      - alert: redis_memory_high
+        expr: redis_memory_used_bytes / redis_memory_max_bytes > 0.85
+        for: 5m
+        labels:
+          severity: warning
+          level: P1
+        annotations:
+          summary: "Redis 内存使用率超过 85%"
+          description: "Redis 内存使用率高于 85%，持续 5 分钟，须检查键过期与逐出策略。"
+          notify_role: 值班群
+          runbook: docs/runbooks.md#redis-memory-high
+      - alert: pod_restart_loop
+        expr: rate(kube_pod_container_status_restarts_total[15m]) > 0
+        for: 15m
+        labels:
+          severity: warning
+          level: P1
+        annotations:
+          summary: "Pod 15 分钟内反复重启"
+          description: "Pod 在 15 分钟窗口内出现重启，疑似崩溃循环。"
+          notify_role: 值班群
+          runbook: docs/runbooks.md#pod-restart-loop
+      - alert: slow_query_p95
+        expr: histogram_quantile(0.95, rate(pg_slow_query_duration_seconds_bucket[5m])) > 2
+        for: 10m
+        labels:
+          severity: warning
+          level: P1
+        annotations:
+          summary: "慢查询 P95 持续高于 2 秒"
+          description: "PostgreSQL 慢查询 P95 持续 10 分钟高于 2 秒。"
+          notify_role: 值班群
+          runbook: docs/runbooks.md#slow-query-p95
+      # ---- info（P2）：汇入日报，不即时打扰 ----
+      - alert: deployment_completed
+        expr: deployment_last_status == 1
+        for: 0m
+        labels:
+          severity: info
+          level: P2
+        annotations:
+          summary: "一次部署完成"
+          description: "一次部署完成，汇入日报，不单独通知。"
+          notify_role: 日报
+          runbook: docs/runbooks.md#deployment-completed
+      - alert: backup_completed
+        expr: backup_job_last_success == 1
+        for: 0m
+        labels:
+          severity: info
+          level: P2
+        annotations:
+          summary: "一次备份完成"
+          description: "一次备份成功完成，汇入日报，不单独通知。"
+          notify_role: 日报
+          runbook: docs/runbooks.md#backup-completed
+      - alert: maintenance_window_started
+        expr: maintenance_window_active == 1
+        for: 0m
+        labels:
+          severity: info
+          level: P2
+        annotations:
+          summary: "维护窗口已开始"
+          description: "维护窗口已开始，相关告警按静默规则处理，汇入日报。"
+          notify_role: 日报
+          runbook: docs/runbooks.md#maintenance-window-started

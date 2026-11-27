@@ -1,0 +1,25 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Rule validator
+        run: PYTHONPATH=src python -m alerting
+      - name: Pytest
+        # 含 AC2 证据核对（读已提交的触发测试日志与 webhook 接收记录）
+        # 与快速进程内复核；真实 5 分钟触发测试只在本地跑，不在 CI 跑。
+        run: PYTHONPATH=src:tests python -m pytest -q
+      - name: Manifest check
+        run: sha256sum -c MANIFEST

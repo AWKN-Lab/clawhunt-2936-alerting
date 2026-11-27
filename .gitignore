@@ -1,0 +1,6 @@
+.venv/
+.tmp-pip/
+__pycache__/
+.pytest_cache/
+.test-disk/
+.env

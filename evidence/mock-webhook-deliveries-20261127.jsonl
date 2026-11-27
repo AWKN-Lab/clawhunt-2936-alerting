@@ -1,0 +1,2 @@
+{"received_at": "2026-11-27T12:56:42.764060+00:00", "path": "/alert", "payload": {"alert": "service_probe_failed", "severity": "critical", "summary": "服务探活失败持续 2 分钟", "fired_at": "2026-11-27T12:56:42.762505+00:00", "test": "trigger-test-20261127"}}
+{"received_at": "2026-11-27T12:56:42.779355+00:00", "path": "/alert", "payload": {"alert": "disk_usage_critical", "severity": "critical", "summary": "磁盘使用率超过 95%", "fired_at": "2026-11-27T12:56:42.778236+00:00", "test": "trigger-test-20261127"}}
